@@ -74,7 +74,7 @@ type Listener = (...args: any[]) => void;
 // EventEmitter
 // ----------------------------------------------------------------------------
 
-export class _EventEmitter implements NodeEventEmitter {
+class _EventEmitterImpl implements NodeEventEmitter {
   // Internal state
   _events: any = undefined;
   _eventsCount: number = 0;
@@ -147,8 +147,28 @@ export class _EventEmitter implements NodeEventEmitter {
     _EventEmitter.prototype.listenerCount.call(emitter, type);
   }
 
-  static init() {
-    throw new Error("EventEmitter.init() is not implemented.");
+  static init(this: any, opts?: any) {
+    if (
+      this._events === undefined ||
+      this._events === Object.getPrototypeOf(this)._events
+    ) {
+      this._events = { __proto__: null };
+      this._eventsCount = 0;
+      this[kShapeMode] = false;
+    } else {
+      this[kShapeMode] = true;
+    }
+
+    this._maxListeners = this._maxListeners || undefined;
+
+    if (opts?.captureRejections) {
+      // validateBoolean(opts.captureRejections, "options.captureRejections");
+      this[kCapture] = Boolean(opts.captureRejections);
+    } else {
+      // Assigning the kCapture property directly saves an expensive
+      // prototype lookup in a very sensitive hot path.
+      this[kCapture] = _EventEmitter.prototype[kCapture];
+    }
   }
 
   static get captureRejections() {
@@ -171,27 +191,7 @@ export class _EventEmitter implements NodeEventEmitter {
 
   // Constructor
   constructor(opts?: any) {
-    if (
-      this._events === undefined ||
-      this._events === Object.getPrototypeOf(this)._events
-    ) {
-      this._events = { __proto__: null };
-      this._eventsCount = 0;
-      this[kShapeMode] = false;
-    } else {
-      this[kShapeMode] = true;
-    }
-
-    this._maxListeners = this._maxListeners || undefined;
-
-    if (opts?.captureRejections) {
-      // validateBoolean(opts.captureRejections, "options.captureRejections");
-      this[kCapture] = Boolean(opts.captureRejections);
-    } else {
-      // Assigning the kCapture property directly saves an expensive
-      // prototype lookup in a very sensitive hot path.
-      this[kCapture] = _EventEmitter.prototype[kCapture];
-    }
+    _EventEmitterImpl.init.call(this, opts);
   }
 
   /**
@@ -521,6 +521,17 @@ export class _EventEmitter implements NodeEventEmitter {
     return 0;
   }
 }
+
+export const _EventEmitter = /*@__PURE__*/ new Proxy(_EventEmitterImpl, {
+  apply(target, thisArg, args) {
+    if (thisArg == null || thisArg === globalThis) {
+      return Reflect.construct(target, args);
+    }
+    target.init.call(thisArg, args[0]);
+    return thisArg;
+  },
+}) as typeof _EventEmitterImpl & ((opts?: any) => _EventEmitterImpl);
+export type _EventEmitter = _EventEmitterImpl;
 
 // ----------------------------------------------------------------------------
 // EventEmitterAsyncResource
